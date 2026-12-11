@@ -691,24 +691,60 @@ elif page == "🔌 Hardware Status":
                 st.info("Disconnected")
                 st.rerun()
 
-    # Status display
-    st.subheader("Connection Status")
-    status_color = {
-        ConnectionState.CONNECTED: "🟢",
-        ConnectionState.DISCONNECTED: "⚪",
-        ConnectionState.CONNECTING: "🟡",
-        ConnectionState.ERROR: "🔴",
-    }
+    def show_panel():
+        st.subheader("Production panel")
+        if handler.is_connected:
+            st.success(f"ESP32 connected on {handler.port}")
+        elif handler.state == ConnectionState.ERROR:
+            st.warning("Serial connection failed. Close Arduino Serial Monitor and reconnect.")
+        else:
+            st.caption("Software-only mode. Use the buttons below to test the display.")
 
-    st.write(
-        f"Status: {status_color.get(handler.state, '❓')} **{handler.state.value}**"
-    )
+        controls = st.columns(5)
+        actions = [
+            (MessageType.START, "START", {}),
+            (MessageType.RESET, "RESET", {}),
+            *(
+                (MessageType.BREAKDOWN, f"{machine} Breakdown", {"machine": machine})
+                for machine in handler.PANEL_MACHINES
+            ),
+        ]
+        st.caption("On-screen controls")
+        for column, (event, label, data) in zip(controls, actions):
+            if column.button(label, key=f"panel_{label}"):
+                handler.simulate_receive(SerialMessage(type=event, data=data))
+                if handler.is_connected and event != MessageType.START:
+                    down = handler.panel_status.down_machines
+                    handler.send_machine_status({
+                        machine: "DOWN" if machine in down else "IDLE"
+                        for machine in handler.PANEL_MACHINES
+                    })
 
-    if handler.is_connected:
-        st.write(f"Port: **{handler.port}**")
+        status = handler.panel_status
+        st.write("**Panel:** " + ("Started" if status.running else "Ready"))
+        st.write(f"**Last button:** {status.last_button or 'Waiting for input'}")
+        for column, machine in zip(st.columns(3), handler.PANEL_MACHINES):
+            state = "🔴 DOWN" if machine in status.down_machines else "🟢 IDLE"
+            column.metric(machine, state)
+        st.caption("Screen controls and ESP32 buttons update this panel. Run GA rescheduling in Dynamic Rescheduling.")
+
+        with st.expander("Message Log"):
+            messages = handler.message_log[-20:]
+            if messages:
+                for message in reversed(messages):
+                    st.code(message.to_json(), language="json")
+            else:
+                st.caption("No messages yet.")
+
+    fragment = getattr(st, "fragment", None)
+    if fragment:
+        fragment(run_every="1s" if handler.is_connected else None)(show_panel)()
+    else:
+        st.button("Refresh panel")
+        show_panel()
 
     # Machine status (simulated)
-    st.subheader("Machine Status Display")
+    st.subheader("Scheduling simulation status")
     if st.session_state.simulator:
         sim = st.session_state.simulator
         for mid in sim.problem.machine_ids:
@@ -722,34 +758,3 @@ elif page == "🔌 Hardware Status":
                 st.write(f"{icon} **{mid}**: {ms.state.value}")
     else:
         st.info("Run a simulation to see machine states.")
-
-    # Manual message sending
-    st.subheader("Manual Controls")
-    col1, col2, col3 = st.columns(3)
-    with col1:
-        if st.button("📡 Send Status Request"):
-            handler.send(SerialMessage(type=MessageType.STATUS_REQUEST))
-            st.info("Status request sent")
-    with col2:
-        if st.button("▶️ Send Start"):
-            handler.send(SerialMessage(type=MessageType.START))
-            st.info("Start command sent")
-    with col3:
-        if st.button("🔄 Send Reset"):
-            handler.send(SerialMessage(type=MessageType.RESET))
-            st.info("Reset command sent")
-
-    # Message log
-    st.subheader("Message Log")
-    if handler.message_log:
-        for msg in reversed(handler.message_log[-20:]):
-            st.code(msg.to_json(), language="json")
-    else:
-        st.info("No messages yet.")
-
-    # Software-only mode note
-    if not handler.is_connected:
-        st.info(
-            "📢 **Software-only mode**: The dashboard functions fully without "
-            "hardware. Connect an ESP32 via USB for physical controls."
-        )

@@ -78,8 +78,8 @@ This is the core evaluation scenario:
 ---
 
 ### Page 6: 🔌 Hardware Status
-1. **Connect**: Select the serial COM port for your ESP32 and click **"🔗 Connect"**.
-2. **Status Indicator**: Confirms `CONNECTED` status.
-3. **Real-time Synchronization**:
-   - Machine status (Idle/Busy/Down) displays both on screen and on the physical LEDs.
-   - Pressing the physical breakdown buttons on the breadboard immediately triggers the breakdown and rescheduling workflow in Python!
+1. **Connect**: Close Arduino Serial Monitor, select the ESP32 COM port and **115200 baud**, then click **Connect**.
+2. **Production panel**: The screen shows the last button pressed and the status of M1, M2, and M3. A breakdown press marks that machine **DOWN**. **RESET** clears the breakdown indicators.
+3. **On-screen controls**: Test the display with **START**, **RESET**, and the three breakdown controls. They also work in software-only mode.
+4. **Message Log**: Expand it to inspect incoming ESP32 events. On recent Streamlit versions the connected panel refreshes automatically. If **Refresh panel** appears, click it for the latest readings.
+5. **GA rescheduling**: Open **Dynamic Rescheduling** and run the breakdown simulation to generate the revised schedule and Gantt chart.

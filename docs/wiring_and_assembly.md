@@ -111,3 +111,19 @@ OLED SCL  ─── GPIO 22
 6. **Verify Operation**:
    - Open Serial Monitor at **115200 baud**.
    - You will see the startup JSON: `{"type":"STARTUP","timestamp":...,"data":{}}`.
+
+
+## Assembly diagrams
+
+- [Complete color-coded circuit](wiring-diagrams/esp32-full-circuit-color-wiring.png) shows the ESP32, OLED, breadboard, and all 33 jumpers.
+- [Numbered breadboard map](wiring-diagrams/esp32-numbered-breadboard-wiring.png) specifies each component leg and jumper endpoint for a 63-column breadboard.
+- [Wiring overview](wiring-diagrams/esp32-breadboard-wiring.png) shows the suggested layout and the GPIO assignments.
+
+Use the labels printed on the modules. A four-pin I²C OLED may label its clock pin `SCK`. Connect `SCK` or `SCL` to GPIO 22 and `SDA` to GPIO 21.
+
+## Diagnostic sketches
+
+- [Panel diagnostic](../firmware/diagnostics/panel_diagnostic/panel_diagnostic.ino) scans the I²C bus and shows the five raw button readings in Serial Monitor at 115200 baud. Each button should read `1` when released and `0` when pressed. GPIO 34, 35 and 36 each need a separate 10 kΩ pull-up to 3.3 V.
+- [OLED flash test](../firmware/diagnostics/oled_flash_test/oled_flash_test.ino) tests a 128×64 SSD1306 at address `0x3C`. Press EN after uploading and watch for three flashes, followed by **OLED OK**.
+
+After troubleshooting, upload the [main controller sketch](../firmware/esp32_controller/esp32_controller.ino) again. In Streamlit, **Hardware Status** can serve as the display while the OLED is disconnected.

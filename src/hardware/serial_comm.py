@@ -64,6 +64,7 @@ class MessageType:
     RESET = "RESET"               # Reset button pressed
     STATUS_REQUEST = "STATUS_REQ" # ESP32 requests current status
     HEARTBEAT = "HEARTBEAT"       # Keep-alive
+    STARTUP = "STARTUP"           # Board restarted
 
     # Python → ESP32
     STATUS_UPDATE = "STATUS_UPDATE"   # Machine status update
@@ -71,6 +72,15 @@ class MessageType:
     MACHINE_STATE = "MACHINE_STATE"   # Individual machine state
     DISPLAY_TEXT = "DISPLAY_TEXT"      # Text for OLED display
     ACK = "ACK"                       # Acknowledge received message
+
+
+@dataclass(frozen=True)
+class PanelStatus:
+    """Latest operator actions, independent of the serial log's length."""
+
+    running: bool = False
+    down_machines: frozenset[str] = frozenset()
+    last_button: str = ""
 
 
 class ESP32Handler:
@@ -91,6 +101,8 @@ class ESP32Handler:
         manually via simulate_receive().
     """
 
+    PANEL_MACHINES = ("M1", "M2", "M3")
+
     def __init__(self):
         self._serial = None
         self._state = ConnectionState.DISCONNECTED
@@ -102,6 +114,13 @@ class ESP32Handler:
         self._last_message: Optional[SerialMessage] = None
         self._message_log: List[SerialMessage] = []
         self._max_log = 100
+        self._panel_status = PanelStatus()
+        self._panel_lock = threading.Lock()
+
+    @property
+    def panel_status(self) -> PanelStatus:
+        with self._panel_lock:
+            return self._panel_status
 
     @property
     def state(self) -> ConnectionState:
@@ -150,6 +169,8 @@ class ESP32Handler:
                 timeout=timeout,
             )
             time.sleep(2)  # Wait for ESP32 to reset after connection
+            with self._panel_lock:
+                self._panel_status = PanelStatus()
             self._state = ConnectionState.CONNECTED
             self._running = True
 
@@ -233,8 +254,27 @@ class ESP32Handler:
 
     def simulate_receive(self, message: SerialMessage) -> None:
         """Simulate receiving a message (for software-only testing)."""
+        self._handle_received(message)
+
+    def _handle_received(self, message: SerialMessage) -> None:
         self._last_message = message
         self._log_message(message)
+        with self._panel_lock:
+            previous = self._panel_status
+            if message.type == MessageType.STARTUP:
+                self._panel_status = PanelStatus()
+            elif message.type == MessageType.RESET:
+                self._panel_status = PanelStatus(last_button="RESET")
+            elif message.type == MessageType.START:
+                self._panel_status = PanelStatus(True, previous.down_machines, "START")
+            elif message.type == MessageType.BREAKDOWN and isinstance(message.data, dict):
+                machine = message.data.get("machine")
+                if machine in self.PANEL_MACHINES:
+                    self._panel_status = PanelStatus(
+                        previous.running,
+                        previous.down_machines | {machine},
+                        f"{machine} BREAKDOWN",
+                    )
         for cb in self._callbacks:
             try:
                 cb(message)
@@ -252,13 +292,7 @@ class ESP32Handler:
                     if line:
                         try:
                             msg = SerialMessage.from_json(line)
-                            self._last_message = msg
-                            self._log_message(msg)
-                            for cb in self._callbacks:
-                                try:
-                                    cb(msg)
-                                except Exception as e:
-                                    logger.error(f"Callback error: {e}")
+                            self._handle_received(msg)
                         except json.JSONDecodeError:
                             logger.warning(
                                 f"Invalid JSON from ESP32: {line}"
